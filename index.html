@@ -1,1 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Standard → Ordinary (Decimal Mover)</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js" defer></script>
+<style>
+:root{
+  --ink:#0f172a; --muted:#e5e7eb; --brand:#2563eb; --good:#16a34a; --bad:#dc2626;
+  --bg1:#f6f9ff; --bg2:#eef3ff;
+  --gap:.20em;         /* base gap between joins */
+  --gapActive:.58em;   /* wider gap where the RED decimal sits */
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{
+  font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,'Helvetica Neue',Arial;
+  color:var(--ink);
+  background:linear-gradient(180deg,var(--bg1),var(--bg2));
+  display:flex; justify-content:center; align-items:flex-start;
+}
 
+/* Fit-to-viewport wrapper */
+#app{ width:1200px; max-width:96vw; padding:18px 20px; transform-origin:top center }
+
+/* Head */
+h1{font-weight:900; text-align:center; font-size:clamp(1.4rem,4vw,2.2rem); margin:.25rem 0 .45rem}
+#instructions{opacity:.95; text-align:center; margin:.2rem 0 1.0rem; font-size:clamp(.95rem,2.2vw,1.05rem)}
+
+/* HUD (single non-overlapping row) */
+#hud{
+  display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; justify-content:flex-end;
+  margin:0 0 1.0rem;
+}
+.badge{
+  display:inline-flex; align-items:center; gap:.5rem; padding:.42rem .8rem;
+  border:1px solid var(--muted); background:#fff; border-radius:999px; font-weight:800;
+  box-shadow:0 2px 6px rgba(0,0,0,.06);
+  font-size:clamp(.9rem,2vw,1rem);
+}
+
+/* Board */
+#board{ display:flex; flex-direction:column; align-items:center; gap:2.4rem }
+
+/* Standard form prompt (TEXT ONLY — no inputs, no overlap) */
+#stdRow{ display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:.8rem }
+#stdQ{
+  font-weight:900; line-height:1.15;
+  font-size:clamp(1.6rem,6.6vw,3.2rem);
+}
+#stdQ .coeff{ font-variant-numeric:tabular-nums }
+#stdQ sup{ font-size:.66em }
+
+/* Decimal mover */
+#numRow{ display:flex; align-items:center; justify-content:center; gap:22px; }
+.arrow{
+  border:none; background:var(--brand); color:#fff; font-weight:900; cursor:pointer;
+  padding:.75rem 1.15rem; border-radius:12px; box-shadow:0 8px 24px rgba(37,99,235,.28);
+  font-size:clamp(1rem,3vw,1.25rem);
+}
+.arrow:disabled{opacity:.45; cursor:not-allowed}
+
+/* Inline number */
+#num{
+  display:flex; align-items:baseline; justify-content:center;
+  font-weight:900; letter-spacing:.01em;
+  font-size:clamp(2.0rem,8.8vw,4.1rem);
+  min-height:1.2em; padding:.15rem .4rem; background:#fff; border:1px solid var(--muted); border-radius:12px;
+}
+.dg{ display:inline-block; padding:0 .03em }
+
+/* Joins (possible decimal positions) */
+.j{ position:relative; display:inline-block; width:var(--gap) }
+.j.active{ width:var(--gapActive) }
+
+/* Dot (only the red, movable one) */
+.dec{
+  position:absolute; left:50%; transform:translateX(-50%);
+  bottom:.02em; font-weight:900; font-size:1em; line-height:1; pointer-events:none;
+}
+.dec.user{ color:#dc2626; z-index:3 }
+
+/* Controls */
+.controls{ display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; margin-top:.2rem }
+button.ctrl{
+  border:none; border-radius:12px; padding:.8rem 1.25rem; font-weight:900; cursor:pointer;
+  font-size:clamp(1rem,2.6vw,1.2rem);
+  background:var(--brand); color:#fff; box-shadow:0 8px 24px rgba(37,99,235,.25)
+}
+button.ctrl.secondary{ background:#9aa3af }
+button.ctrl:disabled{ opacity:.45; cursor:not-allowed }
+
+/* Feedback overlay */
+#feedback{
+  position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+  background:rgba(0,0,0,.35); z-index:1000;
+}
+#feedback.show{ display:flex }
+.fbCard{
+  background:#fff; padding:22px 26px; border-radius:16px; text-align:center;
+  border:6px solid transparent; min-width:320px; box-shadow:0 18px 48px rgba(0,0,0,.28)
+}
+.fbCard.good{ border-color:var(--good) }
+.fbCard.bad{  border-color:var(--bad)  }
+.fbIcon{ font-size:64px; margin-bottom:.35rem }
+.fbMsg{ font-weight:900; font-size:1.25rem }
+
+/* Setup / End overlays */
+.overlay{position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center;
+  visibility:hidden; opacity:0; transition:opacity .25s ease; z-index:1000}
+.overlay.show{visibility:visible; opacity:1}
+.dialog{
+  background:#fff; padding:24px 26px; border-radius:14px; text-align:center;
+  box-shadow:0 16px 44px rgba(0,0,0,.3); width:min(92vw,520px)
+}
+.dialog h2{margin:0 0 .6rem}
+.dialog label{display:block; margin:.7rem 0 .35rem; font-weight:800}
+.dialog input[type=text], .dialog select, .dialog input[type=number]{
+  width:100%; padding:.6rem .75rem; border:2px solid var(--brand); border-radius:10px; font-size:1rem; background:#fff;
+}
+.row{display:flex; gap:.6rem; align-items:center; justify-content:center; margin-top:.35rem; flex-wrap:wrap}
+.dialog button{width:100%; margin-top:1rem}
+
+/* Toast */
+#toast{
+  position:fixed; bottom:18px; left:50%; transform:translateX(-50%);
+  background:#111827; color:#fff; padding:.5rem .9rem; border-radius:8px; display:none; font-weight:800; z-index:1100
+}
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite">
+  <h1>Standard Form → Ordinary Number (Decimal Mover)</h1>
+  <p id="instructions">
+    Move the <b>red decimal</b> using ⬅️/➡️ to turn the given <b>a × 10<sup>n</sup></b> into its ordinary number.
+    <br><small>Right adds zeros on the <b>right</b> only. Left adds zeros on the <b>left</b> only. If the decimal is at the far left, show <b>0.</b></small>
+  </p>
+
+  <!-- HUD (single row, no overlap) -->
+  <div id="hud">
+    <span class="badge">👤 <b id="playerName">—</b></span>
+    <span class="badge">🎯 <b id="modeText">—</b></span>
+    <span class="badge">⭐ <b id="score">0</b></span>
+    <span class="badge">⏱️ <b id="timer">00:00</b></span>
+  </div>
+
+  <section id="board" aria-label="Game board">
+    <!-- STANDARD FORM PROMPT (plain text) -->
+    <div id="stdRow">
+      <div id="stdQ">
+        <span class="coeff" id="qCoeff">—</span>
+        <span> × 10</span><sup id="qPow">—</sup>
+      </div>
+    </div>
+
+    <!-- DECIMAL MOVER -->
+    <div id="numRow">
+      <button id="leftBtn" class="arrow" aria-label="Move decimal left">⬅️</button>
+      <div id="num" aria-label="Your number with decimals"></div>
+      <button id="rightBtn" class="arrow" aria-label="Move decimal right">➡️</button>
+    </div>
+
+    <div class="controls">
+      <button id="checkBtn" class="ctrl">Check</button>
+      <button id="nextBtn"  class="ctrl secondary">Next Question</button>
+    </div>
+  </section>
+
+  <!-- Feedback -->
+  <div id="feedback" role="alert" aria-live="assertive">
+    <div class="fbCard" id="fbCard">
+      <div class="fbIcon" id="fbIcon">✔️</div>
+      <div class="fbMsg" id="fbMsg">Correct!</div>
+    </div>
+  </div>
+
+  <!-- Setup -->
+  <div class="overlay show" id="setupOv" aria-modal="true" role="dialog">
+    <div class="dialog">
+      <h2>Start a Session</h2>
+
+      <label for="nameInput">Your name</label>
+      <input id="nameInput" type="text" placeholder="e.g., Aisha" />
+
+      <label for="modeSel" style="margin-top:.55rem">Game mode</label>
+      <select id="modeSel">
+        <option value="timed" selected>Timed</option>
+        <option value="target">Target score</option>
+      </select>
+
+      <div id="timedRow" class="row">
+        <label for="timeSel" style="margin:0">Duration</label>
+        <select id="timeSel">
+          <option value="300">5 min</option>
+          <option value="600" selected>10 min</option>
+          <option value="900">15 min</option>
+          <option value="1200">20 min</option>
+          <option value="-1">Unlimited</option>
+        </select>
+      </div>
+
+      <div id="targetRow" class="row" style="display:none">
+        <label for="targetInput" style="margin:0">Target score</label>
+        <input id="targetInput" type="number" min="1" value="10" />
+      </div>
+
+      <button id="beginBtn" class="ctrl">Begin</button>
+    </div>
+  </div>
+
+  <!-- End -->
+  <div class="overlay" id="endOv" aria-modal="true" role="dialog">
+    <div class="dialog">
+      <h2 id="endTitle">Finished</h2>
+      <p id="endMsg"></p>
+      <button id="againBtn" class="ctrl">Play again</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</main>
+
+<script>
+/* ==================== Fit-to-viewport ==================== */
+let SCALE=1;
+function fitToViewport(){
+  const app=document.getElementById('app');
+  app.style.transform='none';
+  const r=app.getBoundingClientRect();
+  const m=12;
+  const sX=(innerWidth - m*2)/r.width;
+  const sY=(innerHeight - m*2)/r.height;
+  SCALE=Math.min(1, sX, sY);
+  app.style.transform=`scale(${SCALE})`;
+}
+addEventListener('resize', ()=>requestAnimationFrame(fitToViewport));
+addEventListener('DOMContentLoaded', fitToViewport);
+addEventListener('load', fitToViewport);
+
+/* ==================== Utilities & state ==================== */
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const toast=t=>{const o=$("#toast");o.textContent=t;o.style.display="block";setTimeout(()=>o.style.display="none",1800);};
+const fmt=s=>`${String(s/60|0).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+const rint=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+
+let playerName='—', mode='timed', limit=-1, target=0;
+let score=0, secs=0, timerID=null;
+
+/* Question state */
+let q=null;          // { aStr, n, digitsRaw, correctStr }
+let L=0, R=0;        // zeros added to left/right
+let pos=1;           // current red decimal position (join index)
+const POS0_BASE=1;   // coefficient's decimal after first digit
+
+/* ==================== Standard-form generator ==================== */
+function genQuestion(){
+  const sig = rint(1,4);
+  const digits = Array.from({length:sig}, ()=>String(rint(1,9)));
+  const aStr = (sig===1) ? digits[0] : digits[0]+'.'+digits.slice(1).join('');
+  let n = rint(-8,8);
+  if(n===0 && Math.random()<0.7) n = rint(-8,8); // mostly avoid trivial n=0
+  const correctStr = buildCorrectFromStandard(digits.join(''), n);
+  return { aStr, n, digitsRaw:digits.join(''), correctStr };
+}
+
+/* Build the ground-truth number as tidy string (no trailing .0) */
+function buildCorrectFromStandard(digitsRaw, n){
+  const K = digitsRaw.length;
+  const idx = POS0_BASE + n; // decimal join index relative to digits only
+  let s;
+  if(idx<=0){
+    s = '0.' + '0'.repeat(-idx) + digitsRaw;
+  }else if(idx>=K){
+    s = digitsRaw + '0'.repeat(idx-K);
+  }else{
+    s = digitsRaw.slice(0,idx) + '.' + digitsRaw.slice(idx);
+  }
+  return canonicalize(s);
+}
+
+/* Canonical decimal string (strip leading/trailing junk) */
+function canonicalize(s){
+  if(!s.includes('.')){
+    s = s.replace(/^0+(?=\d)/,'');
+    return s === '' ? '0' : s;
+  }
+  let [I,F]=s.split('.');
+  I = I.replace(/^0+(?=\d)/,'');
+  if(I==='') I='0';
+  F = (F||'').replace(/0+$/,'');
+  return F ? `${I}.${F}` : I;
+}
+
+/* ==================== Rendering ==================== */
+function makeDot(cls){ const s=document.createElement('span'); s.className='dec '+cls; s.textContent='.'; return s; }
+
+function renderStrip(){
+  const box=$("#num"); box.innerHTML='';
+  const K = q.digitsRaw.length;
+  const total = L + K + R;
+
+  /* If decimal is at the far left, always render leading 0 before it */
+  if(pos===0){
+    const lead=document.createElement('span');
+    lead.className='dg'; lead.textContent='0';
+    box.appendChild(lead);
+  }
+
+  for(let i=0;i<=total;i++){
+    const a=document.createElement('span');
+    a.className='j' + (i===pos ? ' active' : '');
+    if(i===pos) a.appendChild(makeDot('user')); // ONLY red movable dot
+    box.appendChild(a);
+
+    if(i<total){
+      const ch = (i < L) ? '0' : (i < L+K ? q.digitsRaw[i-L] : '0');
+      const d=document.createElement('span'); d.className='dg'; d.textContent= ch;
+      box.appendChild(d);
+    }
+  }
+}
+
+/* ==================== Movement (directional rails) ==================== */
+function moveRight(){
+  const K=q.digitsRaw.length, total = L + K + R;
+  if(pos===total){ R++; pos++; } else { pos++; }
+  renderStrip();
+}
+function moveLeft(){
+  if(pos>0){ pos--; }
+  else { L++; } // extend left zeros; keep decimal at 0.
+  renderStrip();
+}
+
+/* ==================== User value from current strip ==================== */
+function userCurrentString(){
+  const K=q.digitsRaw.length;
+  const total = L + K + R;
+  const chars = [];
+  for(let i=0;i<total;i++){
+    chars.push( i<L ? '0' : (i < L+K ? q.digitsRaw[i-L] : '0') );
+  }
+  let s='';
+  if(pos<=0){
+    s = '0.' + chars.join('');
+  }else if(pos>=total){
+    s = chars.join('');
+  }else{
+    s = chars.slice(0,pos).join('') + '.' + chars.slice(pos).join('');
+  }
+  return canonicalize(s);
+}
+
+/* ==================== Feedback ==================== */
+function flash(good, msg){
+  const fb=$("#feedback"), card=$("#fbCard"), icon=$("#fbIcon"), txt=$("#fbMsg");
+  txt.textContent = msg || (good?"Correct!":"Try again");
+  card.classList.remove('good','bad');
+  card.classList.add(good?'good':'bad');
+  icon.textContent = good ? '✅' : '❌';
+  fb.classList.add('show');
+  if(!good){
+    document.body.style.boxShadow='inset 0 0 0 9999px rgba(220,38,38,.15)';
+    setTimeout(()=>{ document.body.style.boxShadow='none'; }, 500);
+  }
+  setTimeout(()=>fb.classList.remove('show'), good?1200:900);
+}
+
+/* ==================== Game flow ==================== */
+function newQuestion(){
+  q = genQuestion();
+  $("#qCoeff").textContent = q.aStr;
+  $("#qPow").textContent   = String(q.n);
+
+  // start with just the coefficient digits, dot after first digit
+  L=0; R=0; pos=POS0_BASE;
+  renderStrip();
+}
+
+function checkAnswer(){
+  const user = userCurrentString();
+  const ok = user === q.correctStr;
+  if(ok){
+    score++; $("#score").textContent=String(score);
+    flash(true, `Correct: ${user}`);
+    if(window.confetti){
+      confetti({particleCount:170, spread:70, origin:{y:.6}});
+      confetti({particleCount:140, spread:100, startVelocity:45, origin:{x:.2, y:.6}});
+      confetti({particleCount:140, spread:100, startVelocity:45, origin:{x:.8, y:.6}});
+    }
+    if(mode==='target' && score>=target) endGame('🎯 Target reached!');
+  }else{
+    flash(false, "Not quite — move the decimal to match a × 10ⁿ");
+  }
+}
+
+/* Buttons & keys */
+$("#leftBtn").onclick  = ()=>moveLeft();
+$("#rightBtn").onclick = ()=>moveRight();
+$("#checkBtn").onclick = checkAnswer;
+$("#nextBtn").onclick  = ()=>{ newQuestion(); };
+
+document.addEventListener('keydown', e=>{
+  if($("#setupOv").classList.contains('show')) return;
+  if(e.key==='ArrowLeft')  moveLeft();
+  if(e.key==='ArrowRight') moveRight();
+  if(e.key==='Enter') checkAnswer();
+});
+
+/* ==================== Setup & Timer ==================== */
+$("#modeSel").onchange = (e)=>{
+  const v=e.target.value;
+  $("#timedRow").style.display = (v==='timed') ? 'flex' : 'none';
+  $("#targetRow").style.display= (v==='target')? 'flex' : 'none';
+};
+function updateTimerBadge(){
+  const s=secs;
+  if(mode!=='timed' || limit<0){ $("#timer").textContent = fmt(s); return; }
+  const rem = Math.max(0, limit - s);
+  $("#timer").textContent = fmt(rem);
+}
+function startTimer(){
+  if(timerID) clearInterval(timerID);
+  secs=0; updateTimerBadge();
+  timerID=setInterval(()=>{
+    secs++;
+    if(mode==='timed' && limit>=0){
+      const rem=limit-secs; updateTimerBadge();
+      if(rem<=0){ endGame('⏰ Time up!'); }
+    }else updateTimerBadge();
+  },1000);
+}
+function stopTimer(){ if(timerID){ clearInterval(timerID); timerID=null; } }
+
+$("#beginBtn").onclick = ()=>{
+  playerName = ($("#nameInput").value||'Player').trim();
+  mode = $("#modeSel").value;
+  limit = parseInt($("#timeSel").value,10);
+  target = Math.max(1, parseInt($("#targetInput").value||"10",10));
+
+  $("#playerName").textContent = playerName;
+  $("#modeText").textContent = (mode==='timed'
+    ? (limit<0 ? 'Timed — Unlimited' : `Timed — ${fmt(limit)}`)
+    : `Target — ${target}`);
+
+  score=0; $("#score").textContent='0';
+  $("#setupOv").classList.remove('show');
+  $("#endOv").classList.remove('show');
+
+  newQuestion();
+  startTimer();
+};
+
+function endGame(title){
+  stopTimer();
+  $("#endTitle").textContent=title;
+  $("#endMsg").innerHTML=`Nice work, <b>${playerName}</b>!<br>Final score: <b>${score}</b> &nbsp;•&nbsp; Time: <b>${fmt(secs)}</b>`;
+  $("#endOv").classList.add('show');
+}
+$("#againBtn").onclick=()=>{
+  $("#endOv").classList.remove('show');
+  $("#setupOv").classList.add('show');
+};
+
+/* Initial fit & show setup */
+fitToViewport();
+$("#setupOv").classList.add('show');
+</script>
+</body>
+</html>
